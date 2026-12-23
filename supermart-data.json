@@ -1,0 +1,23 @@
+{
+  "_info": "SuperMart Billing Data File - Do not edit manually while the app is open",
+  "products": [],
+  "bills": [],
+  "billCounter": 1,
+  "shop": {
+    "name": "SuperMart",
+    "tagline": "Your Neighbourhood Grocery Store",
+    "owner": "",
+    "phone1": "",
+    "phone2": "",
+    "email": "",
+    "street": "",
+    "city": "",
+    "state": "Tamil Nadu",
+    "pincode": "",
+    "gstin": "",
+    "fssai": "",
+    "billPrefix": "SM",
+    "currency": "₹",
+    "footer": "Thank you for shopping with us! Visit again 😊"
+  }
+}

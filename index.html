@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title id="pageTitle">SuperMart Billing</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="mainApp">
+<div class="app">
+  <!-- Header -->
+  <header>
+    <div class="header-left">
+      <h1 id="headerShopName">🛒 SuperMart Billing</h1>
+      <span id="datetime"></span>
+      <span id="fileStatus" class="file-status"></span>
+      <span id="saveIndicator" class="save-indicator" style="opacity:0">💾 Saved</span>
+    </div>
+    <div class="header-right">
+      <button onclick="showTab('billing')" class="tab-btn active" id="tab-billing">Billing</button>
+      <button onclick="showTab('products')" class="tab-btn" id="tab-products">Products</button>
+      <button onclick="showTab('history')" class="tab-btn" id="tab-history">History</button>
+      <button onclick="showTab('accounts')" class="tab-btn" id="tab-accounts">📊 Accounts</button>
+      <button onclick="showTab('setup')" class="tab-btn" id="tab-setup">⚙️ Setup</button>
+    </div>
+  </header>
+
+  <!-- Billing Tab -->
+  <div id="page-billing" class="page active">
+    <div class="billing-layout">
+      <!-- Left: Product Search & List -->
+      <div class="product-panel">
+        <div class="search-bar">
+          <input type="text" id="searchInput" placeholder="Search product or scan barcode..." oninput="filterProducts()" autofocus>
+          <select id="categoryFilter" onchange="filterProducts()">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+        <div id="productGrid" class="product-grid"></div>
+      </div>
+
+      <!-- Right: Cart & Bill -->
+      <div class="cart-panel">
+        <div class="customer-info">
+          <input type="text" id="customerName" placeholder="Customer Name (optional)">
+          <input type="tel" id="customerPhone" placeholder="Phone (optional)">
+        </div>
+        <div class="cart-header">
+          <h3>🧾 Cart</h3>
+          <button onclick="clearCart()" class="btn-danger-sm">Clear</button>
+        </div>
+        <div id="cartItems" class="cart-items"></div>
+        <div class="bill-summary">
+          <div class="summary-row"><span>Subtotal</span><span id="subtotal">₹0.00</span></div>
+          <div class="summary-row"><span>GST</span><span id="gstTotal">₹0.00</span></div>
+          <div class="summary-row discount-row">
+            <span>Discount</span>
+            <input type="number" id="discountInput" value="0" min="0" oninput="updateBill()" style="width:60px">
+            <select id="discountType" onchange="updateBill()">
+              <option value="flat">₹</option>
+              <option value="percent">%</option>
+            </select>
+          </div>
+          <div class="summary-row total-row"><span>TOTAL</span><span id="grandTotal">₹0.00</span></div>
+          <div class="summary-row">
+            <span>Payment</span>
+            <select id="paymentMode">
+              <option>Cash</option>
+              <option>UPI</option>
+              <option>Card</option>
+              <option>Credit</option>
+            </select>
+          </div>
+        </div>
+        <div class="bill-actions">
+          <button onclick="saveBill(false)" class="btn-primary">💾 Save Bill</button>
+          <button onclick="saveBill(true)" class="btn-secondary">🖨️ Save & Print</button>
+          <button onclick="resetCart()" class="btn-danger">❌ Reset Cart</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Products Tab -->
+  <div id="page-products" class="page">
+    <div class="products-page">
+      <div class="products-toolbar">
+        <h2>Product Management</h2>
+        <button onclick="openProductModal()" class="btn-primary">+ Add Product</button>
+      </div>
+      <table id="productsTable" class="data-table">
+        <thead>
+          <tr><th>Barcode</th><th>Name</th><th>Category</th><th>MRP</th><th>Price</th><th>GST%</th><th>Stock</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="productsTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Setup Tab -->
+  <div id="page-setup" class="page">
+    <div class="setup-page">
+      <div class="setup-header">
+        <h2>🏪 Shop Setup</h2>
+        <p>Configure your shop details. These appear on every printed bill.</p>
+      </div>
+      <div class="setup-grid">
+        <!-- Shop Identity -->
+        <div class="setup-card">
+          <h4>Shop Identity</h4>
+          <div class="form-group"><label>Shop Name *</label><input type="text" id="sName" placeholder="e.g. Sri Murugan Stores"></div>
+          <div class="form-group"><label>Tagline</label><input type="text" id="sTagline" placeholder="e.g. Your Neighbourhood Grocery Store"></div>
+          <div class="form-group"><label>Owner Name</label><input type="text" id="sOwner" placeholder="e.g. R. Murugan"></div>
+        </div>
+        <!-- Contact -->
+        <div class="setup-card">
+          <h4>Contact Details</h4>
+          <div class="form-group"><label>Phone 1 *</label><input type="tel" id="sPhone1" placeholder="9XXXXXXXXX"></div>
+          <div class="form-group"><label>Phone 2</label><input type="tel" id="sPhone2" placeholder="Optional"></div>
+          <div class="form-group"><label>Email</label><input type="email" id="sEmail" placeholder="shop@example.com"></div>
+        </div>
+        <!-- Address -->
+        <div class="setup-card">
+          <h4>Address</h4>
+          <div class="form-group"><label>Street / Area</label><input type="text" id="sStreet" placeholder="123, Gandhi Street"></div>
+          <div class="form-group"><label>City</label><input type="text" id="sCity" placeholder="Chennai"></div>
+          <div class="form-group"><label>State</label>
+            <select id="sState">
+              <option value="">-- Select State --</option>
+              <option>Andhra Pradesh</option><option>Arunachal Pradesh</option><option>Assam</option>
+              <option>Bihar</option><option>Chhattisgarh</option><option>Goa</option>
+              <option>Gujarat</option><option>Haryana</option><option>Himachal Pradesh</option>
+              <option>Jharkhand</option><option>Karnataka</option><option>Kerala</option>
+              <option>Madhya Pradesh</option><option>Maharashtra</option><option>Manipur</option>
+              <option>Meghalaya</option><option>Mizoram</option><option>Nagaland</option>
+              <option>Odisha</option><option>Punjab</option><option>Rajasthan</option>
+              <option>Sikkim</option><option>Tamil Nadu</option><option>Telangana</option>
+              <option>Tripura</option><option>Uttar Pradesh</option><option>Uttarakhand</option>
+              <option>West Bengal</option><option>Delhi</option><option>Jammu & Kashmir</option>
+              <option>Ladakh</option><option>Puducherry</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Pincode</label><input type="text" id="sPincode" placeholder="600001" maxlength="6"></div>
+        </div>
+        <!-- Tax & Billing -->
+        <div class="setup-card">
+          <h4>Tax & Billing</h4>
+          <div class="form-group"><label>GSTIN</label><input type="text" id="sGstin" placeholder="33XXXXX0000X1ZX" maxlength="15"></div>
+          <div class="form-group"><label>FSSAI License No.</label><input type="text" id="sFssai" placeholder="Optional"></div>
+          <div class="form-group"><label>Bill Prefix</label><input type="text" id="sBillPrefix" placeholder="SM" maxlength="5"></div>
+          <div class="form-group"><label>Currency Symbol</label>
+            <select id="sCurrency"><option value="₹">₹ Indian Rupee</option></select>
+          </div>
+        </div>
+        <!-- Bill Footer -->
+        <div class="setup-card setup-card-full">
+          <h4>Bill Footer Message</h4>
+          <div class="form-group"><textarea id="sFooter" rows="2" placeholder="Thank you for shopping with us! Visit again 😊"></textarea></div>
+        </div>
+        <!-- Bill Preview -->
+        <div class="setup-card setup-card-full">
+          <h4>Bill Header Preview</h4>
+          <div id="billPreview" class="bill-preview"></div>
+        </div>
+      </div>
+      <div class="setup-actions">
+        <button onclick="saveSetup()" class="btn-primary">💾 Save Settings</button>
+        <button onclick="resetSetup()" class="btn-secondary">Reset to Default</button>
+        <button onclick="exportDataJSON()" class="btn-secondary">⬇️ Export JSON</button>
+        <label class="btn-secondary" style="cursor:pointer">⬆️ Import JSON<input type="file" accept=".json" onchange="importDataJSON(event)" style="display:none"></label>
+      </div>
+      <div id="setupToast" class="setup-toast" style="display:none">✅ Settings saved successfully!</div>
+    </div>
+  </div>
+
+  <!-- Accounts Tab -->
+  <div id="page-accounts" class="page">
+    <div class="accounts-page">
+
+      <!-- Filters -->
+      <div class="accounts-toolbar">
+        <div class="acct-filters">
+          <select id="acctPeriod" onchange="renderAccounts()">
+            <option value="this_week">This Week</option>
+            <option value="last_week">Last Week</option>
+            <option value="this_month" selected>This Month</option>
+            <option value="last_month">Last Month</option>
+            <option value="this_year">This Year</option>
+            <option value="custom">Custom Range</option>
+          </select>
+          <input type="date" id="acctFrom" style="display:none" onchange="renderAccounts()">
+          <input type="date" id="acctTo" style="display:none" onchange="renderAccounts()">
+        </div>
+        <button onclick="openExpenseModal()" class="btn-primary">+ Add Expense</button>
+      </div>
+
+      <!-- Summary Cards -->
+      <div class="acct-cards">
+        <div class="acct-card income">
+          <div class="acct-card-label">💰 Total Income</div>
+          <div class="acct-card-value" id="acctIncome">₹0.00</div>
+          <div class="acct-card-sub" id="acctBillCount">0 bills</div>
+        </div>
+        <div class="acct-card expense">
+          <div class="acct-card-label">💸 Total Expenses</div>
+          <div class="acct-card-value" id="acctExpense">₹0.00</div>
+          <div class="acct-card-sub" id="acctExpCount">0 entries</div>
+        </div>
+        <div class="acct-card profit">
+          <div class="acct-card-label">📈 Net Profit</div>
+          <div class="acct-card-value" id="acctProfit">₹0.00</div>
+          <div class="acct-card-sub" id="acctMargin">0% margin</div>
+        </div>
+        <div class="acct-card gst">
+          <div class="acct-card-label">🧾 GST Collected</div>
+          <div class="acct-card-value" id="acctGst">₹0.00</div>
+          <div class="acct-card-sub">Included in income</div>
+        </div>
+      </div>
+
+      <!-- Period Breakdown Table -->
+      <div class="acct-section">
+        <h4>Period Breakdown</h4>
+        <table class="data-table">
+          <thead><tr><th>Period</th><th>Bills</th><th>Income</th><th>GST</th><th>Expenses</th><th>Net Profit</th></tr></thead>
+          <tbody id="acctBreakdownBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Payment Mode Split -->
+      <div class="acct-two-col">
+        <div class="acct-section">
+          <h4>Income by Payment Mode</h4>
+          <table class="data-table">
+            <thead><tr><th>Mode</th><th>Bills</th><th>Amount</th></tr></thead>
+            <tbody id="acctPaymentBody"></tbody>
+          </table>
+        </div>
+        <div class="acct-section">
+          <h4>Expenses by Category</h4>
+          <table class="data-table">
+            <thead><tr><th>Category</th><th>Amount</th></tr></thead>
+            <tbody id="acctExpCatBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Expense Log -->
+      <div class="acct-section">
+        <h4>Expense Log</h4>
+        <table class="data-table">
+          <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
+          <tbody id="acctExpLogBody"></tbody>
+        </table>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- History Tab -->
+  <div id="page-history" class="page">
+    <div class="products-page">
+      <div class="products-toolbar">
+        <h2>Bill History</h2>
+        <button onclick="exportHistory()" class="btn-secondary">Export CSV</button>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr><th>Bill No</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Action</th></tr>
+        </thead>
+        <tbody id="historyTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Product Modal -->
+<div id="productModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h3 id="modalTitle">Add Product</h3>
+    <div class="form-grid">
+      <input type="hidden" id="editProductId">
+      <div class="form-group"><label>Barcode</label><input type="text" id="pBarcode" placeholder="Auto-generated if empty"></div>
+      <div class="form-group"><label>Product Name *</label><input type="text" id="pName" required></div>
+      <div class="form-group"><label>Category *</label>
+        <select id="pCategory">
+          <option>Grains & Pulses</option>
+          <option>Fruits & Vegetables</option>
+          <option>Dairy & Eggs</option>
+          <option>Snacks & Beverages</option>
+          <option>Spices & Masala</option>
+          <option>Oil & Ghee</option>
+          <option>Personal Care</option>
+          <option>Household</option>
+          <option>Bakery</option>
+          <option>Frozen Foods</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group"><label>MRP (₹)</label><input type="number" id="pMrp" min="0" step="0.01"></div>
+      <div class="form-group"><label>Selling Price (₹) *</label><input type="number" id="pPrice" min="0" step="0.01" required></div>
+      <div class="form-group"><label>GST %</label>
+        <select id="pGst">
+          <option value="0">0% (Exempt)</option>
+          <option value="5" selected>5%</option>
+          <option value="12">12%</option>
+          <option value="18">18%</option>
+          <option value="28">28%</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Unit</label>
+        <select id="pUnit">
+          <option>kg</option><option>g</option><option>L</option><option>ml</option>
+          <option>pcs</option><option>pack</option><option>dozen</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Stock Qty</label><input type="number" id="pStock" min="0" value="100"></div>
+    </div>
+    <div class="modal-actions">
+      <button onclick="saveProduct()" class="btn-primary">Save</button>
+      <button onclick="closeModal('productModal')" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Expense Modal -->
+<div id="expenseModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h3 id="expModalTitle">Add Expense</h3>
+    <div class="form-grid">
+      <input type="hidden" id="editExpenseId">
+      <div class="form-group"><label>Date *</label><input type="date" id="eDate"></div>
+      <div class="form-group"><label>Category *</label>
+        <select id="eCategory">
+          <option>Rent</option>
+          <option>Electricity</option>
+          <option>Salaries</option>
+          <option>Stock Purchase</option>
+          <option>Transport</option>
+          <option>Maintenance</option>
+          <option>Marketing</option>
+          <option>Taxes & Fees</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group" style="grid-column:1/-1"><label>Description</label><input type="text" id="eDesc" placeholder="e.g. Monthly rent payment"></div>
+      <div class="form-group"><label>Amount (₹) *</label><input type="number" id="eAmount" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="form-group"><label>Paid Via</label>
+        <select id="ePayMode"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button onclick="saveExpense()" class="btn-primary">Save</button>
+      <button onclick="closeModal('expenseModal')" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bill Print Modal -->
+<div id="billModal" class="modal-overlay" style="display:none">
+  <div class="modal modal-wide">
+    <div id="billContent"></div>
+    <div class="modal-actions no-print">
+      <button onclick="window.print()" class="btn-primary">🖨️ Print</button>
+      <button onclick="closeModal('billModal')" class="btn-secondary">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="globalToast" class="global-toast"></div>
+
+</div><!-- /mainApp -->
+<script src="app.js"></script>
+</body>
+</html>
