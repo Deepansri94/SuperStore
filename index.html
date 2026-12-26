@@ -32,7 +32,7 @@
       <!-- Left: Product Search & List -->
       <div class="product-panel">
         <div class="search-bar">
-          <input type="text" id="searchInput" placeholder="Search product or scan barcode..." oninput="filterProducts()" autofocus>
+          <input type="text" id="searchInput" placeholder="Search product or scan barcode..." oninput="filterProducts()" onkeydown="handleSearchKeydown(event)" autofocus>
           <select id="categoryFilter" onchange="filterProducts()">
             <option value="">All Categories</option>
           </select>

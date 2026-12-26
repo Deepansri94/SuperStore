@@ -8,6 +8,7 @@ A complete, offline-ready billing software for Indian supermarkets and grocery s
 
 ### 🧾 Billing
 - Search products by name or barcode
+- Scan a barcode and press Enter to add the exact matching product
 - Filter by category
 - Add to cart with one click
 - Add loose items by decimal weight or quantity

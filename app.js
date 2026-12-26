@@ -167,12 +167,29 @@ function filterProducts() {
   const cat = document.getElementById('categoryFilter').value;
   const filtered = products.filter(p =>
     (!cat || p.category === cat) &&
-    (!q || p.name.toLowerCase().includes(q) || p.barcode.includes(q))
+    (!q || p.name.toLowerCase().includes(q) || String(p.barcode || '').includes(q))
   );
   const grid = document.getElementById('productGrid');
   grid.innerHTML = filtered.length
     ? filtered.map(productCard).join('')
     : '<p style="padding:20px;color:#999">No products found</p>';
+}
+
+function handleSearchKeydown(event) {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  const barcode = document.getElementById('searchInput').value.trim();
+  if (!barcode) return;
+
+  const product = products.find(p => String(p.barcode).trim() === barcode);
+  if (!product) {
+    showToast('Barcode not found!', 'error');
+    return;
+  }
+
+  event.preventDefault();
+  document.getElementById('searchInput').value = '';
+  addToCart(product.id);
+  filterProducts();
 }
 
 function productCard(p) {
