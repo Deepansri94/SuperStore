@@ -10,6 +10,7 @@ A complete, offline-ready billing software for Indian supermarkets and grocery s
 - Search products by name or barcode
 - Filter by category
 - Add to cart with one click
+- Add loose items by decimal weight or quantity
 - Adjust quantity with +/− controls
 - Flat or percentage discount
 - GST calculation (0%, 5%, 12%, 18%, 28% — Indian tax slabs)
@@ -22,6 +23,7 @@ A complete, offline-ready billing software for Indian supermarkets and grocery s
 - 27 pre-loaded Indian grocery items across 8 categories
 - Add / Edit / Delete products
 - Set MRP, selling price, GST %, unit, and stock quantity
+- Mark products as loose items for decimal quantity entry
 - Stock auto-deducted on every bill
 
 ### 🏪 Shop Setup

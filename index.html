@@ -315,11 +315,31 @@
           <option>pcs</option><option>pack</option><option>dozen</option>
         </select>
       </div>
-      <div class="form-group"><label>Stock Qty</label><input type="number" id="pStock" min="0" value="100"></div>
+      <div class="form-group"><label>Stock Qty</label><input type="number" id="pStock" min="0" step="0.01" value="100"></div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label><input type="checkbox" id="pLoose"> Loose item (sold by weight or quantity)</label>
+      </div>
     </div>
     <div class="modal-actions">
       <button onclick="saveProduct()" class="btn-primary">Save</button>
       <button onclick="closeModal('productModal')" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Loose Item Quantity Modal -->
+<div id="looseModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:420px">
+    <h3 id="looseModalTitle">Add Loose Item</h3>
+    <input type="hidden" id="looseProductId">
+    <div id="looseItemInfo" style="margin-bottom:14px;color:#666;font-size:0.9rem"></div>
+    <div class="form-group">
+      <label>Quantity <span id="looseUnitLabel"></span></label>
+      <input type="number" id="looseQty" min="0.01" step="0.01">
+    </div>
+    <div class="modal-actions">
+      <button onclick="addLooseToCart()" class="btn-primary">Add to Cart</button>
+      <button onclick="closeModal('looseModal')" class="btn-secondary">Cancel</button>
     </div>
   </div>
 </div>

@@ -178,11 +178,11 @@ function filterProducts() {
 function productCard(p) {
   const oos = p.stock <= 0;
   return `<div class="product-card${oos ? ' out-of-stock' : ''}" ${oos ? '' : `onclick="addToCart(${p.id})"`}>
-    <div class="cat-badge">${escHtml(p.category)}</div>
+    <div class="cat-badge">${escHtml(p.category)}</div>${p.loose ? '<span class="loose-badge">Loose</span>' : ''}
     <div class="p-name">${escHtml(p.name)}</div>
     <div class="p-price">₹${p.price.toFixed(2)}</div>
     ${p.mrp > p.price ? `<div class="p-mrp">MRP ₹${p.mrp}</div>` : ''}
-    <div class="p-stock">${oos ? '❌ Out of Stock' : `Stock: ${p.stock} ${escHtml(p.unit)}`}</div>
+    <div class="p-stock">${oos ? '❌ Out of Stock' : `Stock: ${formatQuantity(p.stock)} ${escHtml(p.unit)}`}</div>
   </div>`;
 }
 
@@ -190,6 +190,10 @@ function productCard(p) {
 function addToCart(id) {
   const p = products.find(x => x.id === id);
   if (!p || p.stock <= 0) return;
+  if (p.loose) {
+    openLooseModal(id);
+    return;
+  }
   const existing = cart.find(c => c.id === id);
   if (existing) {
     if (existing.qty >= p.stock) { showToast('Insufficient stock!', 'error'); return; }
@@ -200,11 +204,85 @@ function addToCart(id) {
   renderCart();
 }
 
+function openLooseModal(id) {
+  const p = products.find(x => x.id === id);
+  if (!p || p.stock <= 0) return;
+  const step = getLooseQtyStep(p.unit);
+  document.getElementById('looseProductId').value = p.id;
+  document.getElementById('looseModalTitle').textContent = 'Add Loose Item';
+  document.getElementById('looseItemInfo').innerHTML =
+    `<b>${escHtml(p.name)}</b><br>₹${p.price.toFixed(2)} / ${escHtml(p.unit)} · Stock: ${formatQuantity(p.stock)} ${escHtml(p.unit)}`;
+  document.getElementById('looseUnitLabel').textContent = '(' + p.unit + ')';
+  document.getElementById('looseQty').value = formatQuantity(step);
+  document.getElementById('looseQty').step = String(step);
+  document.getElementById('looseQty').min = String(step);
+  document.getElementById('looseModal').style.display = 'flex';
+  document.getElementById('looseQty').focus();
+}
+
+function addLooseToCart() {
+  const id = Number(document.getElementById('looseProductId').value);
+  const p = products.find(x => x.id === id);
+  const qty = roundQuantity(document.getElementById('looseQty').value);
+  if (!p || !Number.isFinite(qty) || qty <= 0) {
+    showToast('Enter a valid quantity!', 'error');
+    return;
+  }
+  const existing = cart.find(c => c.id === id);
+  const nextQty = roundQuantity((existing ? existing.qty : 0) + qty);
+  if (nextQty > p.stock) {
+    showToast('Insufficient stock!', 'error');
+    return;
+  }
+  if (existing) {
+    existing.qty = nextQty;
+  } else {
+    cart.push({
+      id: p.id, name: p.name, price: p.price, gst: p.gst,
+      unit: p.unit, qty, loose: true
+    });
+  }
+  closeModal('looseModal');
+  renderCart();
+}
+
 function changeQty(id, delta) {
   const item = cart.find(c => c.id === id);
   if (!item) return;
-  item.qty += delta;
-  if (item.qty <= 0) cart = cart.filter(c => c.id !== id);
+  if (delta === -999) {
+    cart = cart.filter(c => c.id !== id);
+    renderCart();
+    return;
+  }
+  const p = products.find(x => x.id === id);
+  const step = item.loose ? getLooseQtyStep(item.unit) : 1;
+  const nextQty = roundQuantity(item.qty + (delta * step));
+  if (nextQty <= 0) {
+    cart = cart.filter(c => c.id !== id);
+  } else if (p && nextQty > p.stock) {
+    showToast('Insufficient stock!', 'error');
+    return;
+  } else {
+    item.qty = nextQty;
+  }
+  renderCart();
+}
+
+function changeLooseQty(id, value) {
+  const item = cart.find(c => c.id === id);
+  const p = products.find(x => x.id === id);
+  const qty = roundQuantity(value);
+  if (!item || !p || !Number.isFinite(qty) || qty <= 0) {
+    showToast('Enter a valid quantity!', 'error');
+    renderCart();
+    return;
+  }
+  if (qty > p.stock) {
+    showToast('Insufficient stock!', 'error');
+    renderCart();
+    return;
+  }
+  item.qty = qty;
   renderCart();
 }
 
@@ -228,13 +306,20 @@ function renderCart() {
   }
   el.innerHTML = cart.map(item => {
     const lineTotal = item.price * item.qty;
+    const qtyControl = item.loose
+      ? `<div class="qty-ctrl">
+          <button onclick="changeQty(${item.id},-1)">−</button>
+          <input class="loose-qty-input" type="number" min="${getLooseQtyStep(item.unit)}" step="${getLooseQtyStep(item.unit)}" value="${formatQuantity(item.qty)}" onchange="changeLooseQty(${item.id},this.value)">
+          <button onclick="changeQty(${item.id},1)">+</button>
+        </div>`
+      : `<div class="qty-ctrl">
+          <button onclick="changeQty(${item.id},-1)">−</button>
+          <span>${item.qty}</span>
+          <button onclick="changeQty(${item.id},1)">+</button>
+        </div>`;
     return `<div class="cart-item">
       <div class="cart-item-name">${escHtml(item.name)}<small>GST ${item.gst}% | ₹${item.price}/${escHtml(item.unit)}</small></div>
-      <div class="qty-ctrl">
-        <button onclick="changeQty(${item.id},-1)">−</button>
-        <span>${item.qty}</span>
-        <button onclick="changeQty(${item.id},1)">+</button>
-      </div>
+      ${qtyControl}
       <div class="cart-item-price">₹${lineTotal.toFixed(2)}</div>
       <button class="remove-btn" onclick="changeQty(${item.id},-999)">✕</button>
     </div>`;
@@ -270,7 +355,7 @@ function saveBill(andPrint) {
 
   cart.forEach(item => {
     const p = products.find(x => x.id === item.id);
-    if (p) p.stock -= item.qty;
+    if (p) p.stock = roundQuantity(p.stock - item.qty);
   });
 
   const bill = { billNo, date: new Date().toLocaleString('en-IN'), customer, phone, items: [...cart], subtotal, gst, discAmt, total, payment };
@@ -300,7 +385,7 @@ function buildBillHTML(bill) {
   const cur = s.currency || '₹';
   const addr = [s.street, s.city, s.state, s.pincode].filter(Boolean).join(', ');
   const rows = bill.items.map(i =>
-    `<tr><td>${escHtml(i.name)}</td><td class="right">${i.qty}</td><td class="right">${cur}${i.price.toFixed(2)}</td><td class="right">${i.gst}%</td><td class="right bold">${cur}${(i.price * i.qty).toFixed(2)}</td></tr>`
+    `<tr><td>${escHtml(i.name)}</td><td class="right">${formatQuantity(i.qty)} ${escHtml(i.unit)}</td><td class="right">${cur}${i.price.toFixed(2)}</td><td class="right">${i.gst}%</td><td class="right bold">${cur}${(i.price * i.qty).toFixed(2)}</td></tr>`
   ).join('');
   return `<div class="bill-print">
     <div class="shop-name">🛒 ${escHtml(s.name)}</div>
@@ -334,6 +419,18 @@ function escHtml(str) {
   return d.innerHTML;
 }
 
+function formatQuantity(value) {
+  return Number(value).toFixed(2).replace(/\.?0+$/, '');
+}
+
+function getLooseQtyStep(unit) {
+  return unit === 'kg' || unit === 'L' ? 0.1 : 1;
+}
+
+function roundQuantity(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
 function showBillModal(billNoOrObj) {
   const bill = typeof billNoOrObj === 'object' ? billNoOrObj : bills.find(b => b.billNo === billNoOrObj);
   if (!bill) return;
@@ -345,8 +442,8 @@ function showBillModal(billNoOrObj) {
 function renderProductsTable() {
   document.getElementById('productsTableBody').innerHTML = products.map(p => `
     <tr>
-      <td>${escHtml(p.barcode)}</td><td>${escHtml(p.name)}</td><td>${escHtml(p.category)}</td>
-      <td>₹${p.mrp}</td><td>₹${p.price}</td><td>${p.gst}%</td><td>${p.stock} ${escHtml(p.unit)}</td>
+      <td>${escHtml(p.barcode)}</td><td>${escHtml(p.name)}${p.loose ? ' <span class="loose-badge">Loose</span>' : ''}</td><td>${escHtml(p.category)}</td>
+      <td>₹${p.mrp}</td><td>₹${p.price}</td><td>${p.gst}%</td><td>${formatQuantity(p.stock)} ${escHtml(p.unit)}</td>
       <td>
         <button class="edit-btn" onclick="openProductModal(${p.id})">Edit</button>
         <button class="del-btn" onclick="deleteProduct(${p.id})">Del</button>
@@ -367,11 +464,13 @@ function openProductModal(id) {
     document.getElementById('pGst').value = p.gst;
     document.getElementById('pUnit').value = p.unit;
     document.getElementById('pStock').value = p.stock;
+    document.getElementById('pLoose').checked = p.loose === true;
   } else {
     document.getElementById('editProductId').value = '';
     ['pBarcode','pName','pMrp','pPrice'].forEach(f => document.getElementById(f).value = '');
     document.getElementById('pGst').value = '5';
     document.getElementById('pStock').value = '100';
+    document.getElementById('pLoose').checked = false;
   }
   document.getElementById('productModal').style.display = 'flex';
 }
@@ -379,7 +478,11 @@ function openProductModal(id) {
 function saveProduct() {
   const name = document.getElementById('pName').value.trim();
   const price = parseFloat(document.getElementById('pPrice').value);
-  if (!name || !price) { showToast('Name and Price are required!', 'error'); return; }
+  const stock = parseFloat(document.getElementById('pStock').value);
+  if (!name || !Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
+    showToast('Name, valid price, and valid stock are required!', 'error');
+    return;
+  }
   const id = document.getElementById('editProductId').value;
   const data = {
     barcode: document.getElementById('pBarcode').value.trim() || String(Date.now()).slice(-6),
@@ -387,7 +490,8 @@ function saveProduct() {
     mrp: parseFloat(document.getElementById('pMrp').value) || price,
     price, gst: parseInt(document.getElementById('pGst').value),
     unit: document.getElementById('pUnit').value,
-    stock: parseInt(document.getElementById('pStock').value) || 0
+    stock: roundQuantity(stock),
+    loose: document.getElementById('pLoose').checked
   };
   if (id) {
     const idx = products.findIndex(p => p.id == id);
