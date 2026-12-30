@@ -2,11 +2,63 @@
 // All data is stored as a single JSON object in localStorage under 'sm_db'.
 // Export the JSON anytime from the Setup page.
 
-let db = { products: [], bills: [], billCounter: 1, shop: null, expenses: [] };
+let db = {
+  products: [],
+  bills: [],
+  billCounter: 1,
+  shop: null,
+  expenses: [],
+  googleSheet: { enabled: false, webAppUrl: '', secret: '' }
+};
+let googleSheetSyncTimer = null;
 
 function persistDB() {
   localStorage.setItem('sm_db', JSON.stringify(db));
   showSaveIndicator();
+  queueGoogleSheetSync();
+}
+
+function queueGoogleSheetSync() {
+  clearTimeout(googleSheetSyncTimer);
+  if (!googleSheet.enabled || !googleSheet.webAppUrl || !googleSheet.secret) return;
+  const status = document.getElementById('googleSheetStatus');
+  if (status) status.textContent = 'Sync pending...';
+  googleSheetSyncTimer = setTimeout(syncGoogleSheetData, 800);
+}
+
+function syncGoogleSheetNow() {
+  if (!googleSheet.webAppUrl || !googleSheet.secret) {
+    showToast('Enter the Google Apps Script URL and shared secret first!', 'error');
+    return;
+  }
+  syncGoogleSheetData();
+}
+
+async function syncGoogleSheetData() {
+  const status = document.getElementById('googleSheetStatus');
+  if (!googleSheet.webAppUrl || !googleSheet.secret) {
+    if (status) status.textContent = 'Not configured';
+    return;
+  }
+  if (status) status.textContent = 'Syncing...';
+  try {
+    await fetch(googleSheet.webAppUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'saveData',
+        secret: googleSheet.secret,
+        data: db,
+        sentAt: new Date().toISOString()
+      })
+    });
+    if (status) status.textContent = 'Sync request sent';
+    showToast('Google Sheet sync request sent!');
+  } catch (error) {
+    if (status) status.textContent = 'Sync failed';
+    showToast('Google Sheet sync failed: ' + error.message, 'error');
+  }
 }
 
 function showSaveIndicator() {
@@ -23,6 +75,14 @@ let cart     = [];
 let billCounter = 1;
 let shop = null;
 let expenses = [];
+let customers = [];
+let googleSheet = { enabled: false, webAppUrl: '', secret: '' };
+let paginationState = {
+  customers: { page: 1, size: 10 },
+  products: { page: 1, size: 10 },
+  history: { page: 1, size: 10 },
+  expenses: { page: 1, size: 10 }
+};
 
 function syncFromDB() {
   products    = db.products;
@@ -30,6 +90,8 @@ function syncFromDB() {
   billCounter = db.billCounter;
   shop        = db.shop;
   expenses    = db.expenses || [];
+  customers   = db.customers || [];
+  googleSheet = db.googleSheet || { enabled: false, webAppUrl: '', secret: '' };
 }
 
 function syncToDB() {
@@ -38,6 +100,243 @@ function syncToDB() {
   db.billCounter = billCounter;
   db.shop        = shop;
   db.expenses    = expenses;
+  db.customers   = customers;
+  db.googleSheet = googleSheet;
+}
+
+function normalizePhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+function isValidPhoneNumber(phone) {
+  return /^\d{10}$/.test(String(phone || '').replace(/\D/g, ''));
+}
+
+function findRegisteredCustomerByPhone(phone) {
+  const normalizedPhone = normalizePhone(phone);
+  if (!normalizedPhone) return null;
+  return customers.find(customer =>
+    customer.registered === true &&
+    normalizePhone(customer.phone) === normalizedPhone
+  ) || null;
+}
+
+function renderPagination(containerId, pageState, itemCount, renderFunction) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const pageCount = Math.max(1, Math.ceil(itemCount / pageState.size));
+  pageState.page = Math.min(pageState.page, pageCount);
+  container.innerHTML = `
+    <span>Page ${pageState.page} of ${pageCount}</span>
+    <button class="btn-secondary" onclick="changePage('${containerId}', -1)" ${pageState.page <= 1 ? 'disabled' : ''}>Previous</button>
+    <button class="btn-secondary" onclick="changePage('${containerId}', 1)" ${pageState.page >= pageCount ? 'disabled' : ''}>Next</button>
+  `;
+  container.dataset.renderFunction = renderFunction.name;
+}
+
+function changePage(containerId, delta) {
+  const stateName = containerId.replace('Pagination', '');
+  const pageState = paginationState[stateName];
+  if (!pageState) return;
+  pageState.page += delta;
+  if (stateName === 'customers') renderCustomersTable();
+  if (stateName === 'products') renderProductsTable();
+  if (stateName === 'history') renderHistory();
+  if (stateName === 'expenses') renderExpenseLog(expenses);
+}
+
+function renderCustomersTable() {
+  const registeredCustomers = customers.filter(customer => customer.registered === true);
+  const pageState = paginationState.customers;
+  pageState.page = Math.min(
+    pageState.page,
+    Math.max(1, Math.ceil(registeredCustomers.length / pageState.size))
+  );
+  const start = (pageState.page - 1) * pageState.size;
+  const pageCustomers = registeredCustomers.slice(start, start + pageState.size);
+  document.getElementById('customersTableBody').innerHTML = pageCustomers.length
+    ? pageCustomers.map(customer => `
+      <tr>
+        <td>${escHtml(customer.name)}</td>
+        <td>${escHtml(customer.phone)}</td>
+        <td>${customer.rewardPoints || 0}</td>
+        <td>${customer.billCount || 0}</td>
+        <td>₹${(customer.totalSpend || 0).toFixed(2)}</td>
+        <td>
+          <button class="edit-btn" onclick="openCustomerModal('${escHtml(customer.id)}')">Edit</button>
+          <button class="del-btn" onclick="deleteCustomer('${escHtml(customer.id)}')">Delete</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="6" style="text-align:center;padding:20px;color:#aaa">No registered customers</td></tr>';
+  renderPagination('customersPagination', pageState, registeredCustomers.length, renderCustomersTable);
+}
+
+function openCustomerModal(id, phone) {
+  document.getElementById('customerModalTitle').textContent =
+    id ? 'Edit Customer' : 'Register Customer';
+  document.getElementById('editCustomerId').value = id || '';
+  const customer = id ? customers.find(item => item.id === id) : null;
+  document.getElementById('cName').value = customer ? customer.name : '';
+  document.getElementById('cPhone').value = customer ? customer.phone : (phone || '');
+  document.getElementById('customerModal').style.display = 'flex';
+}
+
+function saveCustomer() {
+  const name = document.getElementById('cName').value.trim();
+  const phone = document.getElementById('cPhone').value.trim();
+  const normalizedPhone = normalizePhone(phone);
+  if (!name || !isValidPhoneNumber(phone)) {
+    showToast('Customer name and a valid 10-digit phone number are required!', 'error');
+    return;
+  }
+
+  const id = document.getElementById('editCustomerId').value;
+  const duplicate = customers.find(customer =>
+    customer.id !== id &&
+    customer.registered === true &&
+    normalizePhone(customer.phone) === normalizedPhone
+  );
+  if (duplicate) {
+    showToast('This phone number is already registered!', 'error');
+    return;
+  }
+
+  const existing = id
+    ? customers.find(customer => customer.id === id)
+    : customers.find(customer => normalizePhone(customer.phone) === normalizedPhone);
+  if (existing) {
+    existing.name = name;
+    existing.phone = phone;
+    existing.key = normalizedPhone;
+    existing.registered = true;
+  } else {
+    customers.push({
+      id: 'CUST-' + normalizedPhone.slice(-10),
+      key: normalizedPhone,
+      name,
+      phone,
+      billCount: 0,
+      totalSpend: 0,
+      rewardPoints: 0,
+      registered: true
+    });
+  }
+  syncToDB();
+  persistDB();
+  closeModal('customerModal');
+  renderCustomersTable();
+  if (normalizePhone(document.getElementById('customerPhone').value) === normalizedPhone) {
+    lookupCustomerByPhone();
+  }
+  showToast('Customer saved!');
+}
+
+function deleteCustomer(id) {
+  if (!confirm('Delete this customer registration?')) return;
+  customers = customers.filter(customer => customer.id !== id);
+  syncToDB();
+  persistDB();
+  renderCustomersTable();
+}
+
+function lookupCustomerByPhone() {
+  const rawPhone = document.getElementById('customerPhone').value;
+  const phone = normalizePhone(rawPhone);
+  const status = document.getElementById('customerLookupStatus');
+  if (!phone) {
+    clearCustomerLookupStatus();
+    syncRewardClaimControls();
+    return;
+  }
+  if (!isValidPhoneNumber(rawPhone)) {
+    status.textContent = 'Enter a valid 10-digit phone number';
+    status.className = 'customer-lookup-status new';
+    document.getElementById('customerName').value = '';
+    syncRewardClaimControls();
+    updateBill();
+    return;
+  }
+  const customer = findRegisteredCustomerByPhone(phone);
+  if (customer) {
+    document.getElementById('customerName').value = customer.name;
+    status.textContent = shop.rewardRedemptionEnabled
+      ? `Existing customer - ${customer.rewardPoints || 0} points available`
+      : `Existing customer - ${customer.rewardPoints || 0} points balance`;
+    status.className = 'customer-lookup-status existing';
+  } else {
+    status.innerHTML =
+      'New / unregistered phone number — <a href="#" onclick="openCustomerRegistrationFromBilling(event)">Register New Customer</a>';
+    status.className = 'customer-lookup-status new';
+  }
+  syncRewardClaimControls();
+  updateBill();
+}
+
+function syncRewardClaimControls() {
+  const input = document.getElementById('rewardPointsToClaim');
+  const container = document.getElementById('rewardClaimControls');
+  const redemptionEnabled = shop.rewardEnabled === true &&
+    shop.rewardRedemptionEnabled === true;
+  const enabled = redemptionEnabled &&
+    Boolean(findRegisteredCustomerByPhone(document.getElementById('customerPhone').value));
+  if (container) container.hidden = !redemptionEnabled;
+  if (input) {
+    input.disabled = !enabled;
+    if (!enabled) {
+      input.value = '0';
+      input.removeAttribute('max');
+    }
+  }
+}
+
+function syncRewardSetupControls() {
+  const enabled = document.getElementById('sRewardEnabled');
+  const earningInput = document.getElementById('sRewardRupeesPerPoint');
+  const redemptionInput = document.getElementById('sRewardRedemptionEnabled');
+  const pointsPerRupeeInput = document.getElementById('sRewardPointsPerRupee');
+  if (!enabled || !earningInput || !redemptionInput || !pointsPerRupeeInput) return;
+
+  earningInput.disabled = !enabled.checked;
+  redemptionInput.disabled = !enabled.checked;
+  pointsPerRupeeInput.disabled =
+    !enabled.checked || !redemptionInput.checked;
+}
+
+function openCustomerRegistrationFromBilling(event) {
+  event.preventDefault();
+  const phone = document.getElementById('customerPhone').value.trim();
+  openCustomerModal('', phone);
+  document.getElementById('cName').focus();
+}
+
+function clearCustomerLookupStatus() {
+  const status = document.getElementById('customerLookupStatus');
+  if (!status) return;
+  status.textContent = '';
+  status.className = 'customer-lookup-status';
+}
+
+function refreshRewardClaimControls() {
+  syncRewardClaimControls();
+  updateBill();
+}
+
+function awardRewardPoints(customerName, phone, billTotal, pointsRedeemed) {
+  const normalizedPhone = normalizePhone(phone);
+  const customer = findRegisteredCustomerByPhone(normalizedPhone);
+  const registered = Boolean(customerName && normalizedPhone && customer);
+  const threshold = Number(shop.rewardRupeesPerPoint);
+  const enabled = shop.rewardEnabled === true && threshold > 0;
+  if (!registered || !enabled) return { earned: 0, balance: 0 };
+
+  const earned = Math.floor(billTotal / threshold);
+  customer.name = customerName;
+  customer.billCount = (customer.billCount || 0) + 1;
+  customer.totalSpend = (customer.totalSpend || 0) + billTotal;
+  customer.rewardPoints = Math.max(0, (customer.rewardPoints || 0) - pointsRedeemed);
+  customer.rewardPoints = (customer.rewardPoints || 0) + earned;
+  return { earned, balance: customer.rewardPoints };
 }
 
 function exportDataJSON() {
@@ -74,7 +373,11 @@ function getDefaultShop() {
     owner: '', phone1: '9XXXXXXXXX', phone2: '', email: '',
     street: '', city: '', state: 'Tamil Nadu', pincode: '',
     gstin: '33XXXXX0000X1ZX', fssai: '', billPrefix: 'SM',
-    currency: '₹', footer: 'Thank you for shopping with us! Visit again 😊'
+    currency: '₹', footer: 'Thank you for shopping with us! Visit again 😊',
+    rewardEnabled: false,
+    rewardRupeesPerPoint: 100,
+    rewardPointsPerRupee: 100,
+    rewardRedemptionEnabled: false
   };
 }
 
@@ -116,15 +419,66 @@ function getDefaultProducts() {
 
 // ── File Picker ───────────────────────────────────────────────────
 function buildDefaultDB() {
-  return { products: getDefaultProducts(), bills: [], billCounter: 1, shop: getDefaultShop() };
+  return {
+    products: getDefaultProducts(),
+    bills: [],
+    billCounter: 1,
+    shop: getDefaultShop(),
+    expenses: [],
+    customers: [],
+    googleSheet: { enabled: false, webAppUrl: '', secret: '' }
+  };
 }
 
 function initApp() {
   syncFromDB();
+  migrateCustomers();
+  migrateRewardSettings();
+  syncRewardClaimControls();
+  syncRewardSetupControls();
   document.getElementById('headerShopName').textContent = '🛒 ' + shop.name;
   document.getElementById('pageTitle').textContent = shop.name + ' Billing';
   renderProductGrid();
   renderCart();
+}
+
+function migrateRewardSettings() {
+  if (!shop) return;
+  if (!Number.isFinite(Number(shop.rewardPointsPerRupee)) ||
+      Number(shop.rewardPointsPerRupee) <= 0) {
+    const legacyRupeeValue = Number(shop.rewardRupeeValue);
+    shop.rewardPointsPerRupee =
+      legacyRupeeValue > 0 ? 1 / legacyRupeeValue : 100;
+  }
+  shop.rewardRedemptionEnabled = shop.rewardRedemptionEnabled === true;
+  syncToDB();
+}
+
+function migrateCustomers() {
+  if (customers.length) return;
+  customers = bills.reduce((result, bill) => {
+    const name = bill.customer || 'Walk-in Customer';
+    const phone = bill.phone || '';
+    const key = normalizePhone(phone) || name.toLowerCase();
+    const existing = result.find(customer => customer.key === key);
+    if (existing) {
+      existing.billCount++;
+      existing.totalSpend += bill.total || 0;
+    } else {
+      result.push({
+        id: 'CUST-' + key.replace(/[^a-z0-9]/gi, '').slice(-10).toUpperCase(),
+        key,
+        name,
+        phone,
+        billCount: 1,
+        totalSpend: bill.total || 0,
+        rewardPoints: 0,
+        registered: false
+      });
+    }
+    return result;
+  }, []);
+  syncToDB();
 }
 
 // ── DateTime ──────────────────────────────────────────────────────
@@ -142,6 +496,7 @@ function showTab(tab) {
   document.getElementById('page-' + tab).classList.add('active');
   document.getElementById('tab-' + tab).classList.add('active');
   if (tab === 'products') renderProductsTable();
+  if (tab === 'customers') renderCustomersTable();
   if (tab === 'history') renderHistory();
   if (tab === 'billing') renderProductGrid();
   if (tab === 'accounts') renderAccounts();
@@ -311,7 +666,10 @@ function resetCart() {
   document.getElementById('discountType').value = 'flat';
   document.getElementById('customerName').value = '';
   document.getElementById('customerPhone').value = '';
+  document.getElementById('rewardPointsToClaim').value = '0';
   document.getElementById('paymentMode').value = 'Cash';
+  clearCustomerLookupStatus();
+  syncRewardClaimControls();
   renderCart();
 }
 
@@ -350,10 +708,50 @@ function updateBill() {
   let disc = parseFloat(document.getElementById('discountInput').value) || 0;
   const dtype = document.getElementById('discountType').value;
   if (dtype === 'percent') disc = subtotal * disc / 100;
-  const total = Math.max(0, subtotal - disc);
+  const pointsRedeemed = getRedeemedPoints(subtotal - disc);
+  const rewardDiscount = getRewardDiscount(pointsRedeemed);
+  const total = Math.max(0, subtotal - disc - rewardDiscount);
   document.getElementById('subtotal').textContent = '₹' + subtotal.toFixed(2);
   document.getElementById('gstTotal').textContent = '₹' + gst.toFixed(2);
   document.getElementById('grandTotal').textContent = '₹' + total.toFixed(2);
+  const rewardDiscountEl = document.getElementById('rewardDiscount');
+  if (rewardDiscountEl) rewardDiscountEl.textContent = '₹' + rewardDiscount.toFixed(2);
+}
+
+function getRewardDiscount(points) {
+  const pointsPerRupee = Number(shop.rewardPointsPerRupee);
+  const redemptionEnabled = shop.rewardEnabled === true &&
+    shop.rewardRedemptionEnabled === true;
+  return redemptionEnabled && Number.isFinite(pointsPerRupee) && pointsPerRupee > 0
+    ? points / pointsPerRupee
+    : 0;
+}
+
+function getRedeemedPoints(maxBillTotal) {
+  const input = document.getElementById('rewardPointsToClaim');
+  const requested = parseInt(input ? input.value : '0', 10) || 0;
+  const phone = document.getElementById('customerPhone').value;
+  const customer = findRegisteredCustomerByPhone(phone);
+  const available = customer ? Math.max(0, Number(customer.rewardPoints) || 0) : 0;
+  const pointsPerRupee = Number(shop.rewardPointsPerRupee);
+  const redemptionEnabled = shop.rewardEnabled === true &&
+    shop.rewardRedemptionEnabled === true;
+  const eligible = pointsPerRupee > 0
+    ? Math.floor(Math.max(0, maxBillTotal || 0) * pointsPerRupee)
+    : 0;
+  const points = redemptionEnabled
+    ? Math.min(requested, available, eligible)
+    : 0;
+  if (requested > available) {
+    showToast(`You can claim only ${available} available reward points.`, 'error');
+  } else if (requested > eligible) {
+    showToast(`This bill supports a maximum of ${eligible} reward points.`, 'error');
+  }
+  if (input) {
+    input.max = String(Math.min(available, eligible));
+    input.value = points > 0 ? String(points) : '0';
+  }
+  return points;
 }
 
 // ── Save Bill ─────────────────────────────────────────────────────
@@ -364,18 +762,41 @@ function saveBill(andPrint) {
   let discVal = parseFloat(document.getElementById('discountInput').value) || 0;
   const dtype = document.getElementById('discountType').value;
   const discAmt = dtype === 'percent' ? subtotal * discVal / 100 : discVal;
-  const total = Math.max(0, subtotal - discAmt);
+  const billTotalBeforeReward = Math.max(0, subtotal - discAmt);
+  const pointsRedeemed = getRedeemedPoints(billTotalBeforeReward);
+  const rewardDiscount = getRewardDiscount(pointsRedeemed);
+  const total = Math.max(0, billTotalBeforeReward - rewardDiscount);
   const payment = document.getElementById('paymentMode').value;
   const customer = document.getElementById('customerName').value.trim() || 'Walk-in Customer';
   const phone = document.getElementById('customerPhone').value.trim();
+  if (phone && !isValidPhoneNumber(phone)) {
+    showToast('Phone number must contain exactly 10 digits!', 'error');
+    return;
+  }
   const billNo = (shop.billPrefix || 'SM') + String(billCounter).padStart(5, '0');
+  const reward = awardRewardPoints(customer, phone, total, pointsRedeemed);
 
   cart.forEach(item => {
     const p = products.find(x => x.id === item.id);
     if (p) p.stock = roundQuantity(p.stock - item.qty);
   });
 
-  const bill = { billNo, date: new Date().toLocaleString('en-IN'), customer, phone, items: [...cart], subtotal, gst, discAmt, total, payment };
+  const bill = {
+    billNo,
+    date: new Date().toLocaleString('en-IN'),
+    customer,
+    phone,
+    items: [...cart],
+    subtotal,
+    gst,
+    discAmt,
+    total,
+    payment,
+    rewardPointsEarned: reward.earned,
+    rewardPointsBalance: reward.balance,
+    rewardPointsRedeemed: pointsRedeemed,
+    rewardDiscount
+  };
   bills.unshift(bill);
   billCounter++;
   syncToDB();
@@ -385,6 +806,8 @@ function saveBill(andPrint) {
   document.getElementById('discountInput').value = 0;
   document.getElementById('customerName').value = '';
   document.getElementById('customerPhone').value = '';
+  document.getElementById('rewardPointsToClaim').value = '0';
+  clearCustomerLookupStatus();
   renderCart();
   renderProductGrid();
 
@@ -425,6 +848,7 @@ function buildBillHTML(bill) {
       ${bill.discAmt > 0 ? `<tr><td>Discount</td><td class="right">-${cur}${bill.discAmt.toFixed(2)}</td></tr>` : ''}
       <tr class="total-line"><td><b>TOTAL</b></td><td class="right bold">${cur}${bill.total.toFixed(2)}</td></tr>
     </table>
+    ${bill.rewardPointsEarned > 0 || bill.rewardPointsBalance > 0 ? `<hr><div>Reward Points Earned: <b>${bill.rewardPointsEarned}</b></div><div>Reward Points Balance: <b>${bill.rewardPointsBalance}</b></div>` : ''}
     <hr>
     <div class="footer">${escHtml(s.footer)}</div>
   </div>`;
@@ -457,15 +881,21 @@ function showBillModal(billNoOrObj) {
 
 // ── Products CRUD ─────────────────────────────────────────────────
 function renderProductsTable() {
-  document.getElementById('productsTableBody').innerHTML = products.map(p => `
+  const pageState = paginationState.products;
+  pageState.page = Math.min(pageState.page, Math.max(1, Math.ceil(products.length / pageState.size)));
+  const start = (pageState.page - 1) * pageState.size;
+  const pageProducts = products.slice(start, start + pageState.size);
+  document.getElementById('productsTableBody').innerHTML = pageProducts.map(p => `
     <tr>
       <td>${escHtml(p.barcode)}</td><td>${escHtml(p.name)}${p.loose ? ' <span class="loose-badge">Loose</span>' : ''}</td><td>${escHtml(p.category)}</td>
       <td>₹${p.mrp}</td><td>₹${p.price}</td><td>${p.gst}%</td><td>${formatQuantity(p.stock)} ${escHtml(p.unit)}</td>
       <td>
         <button class="edit-btn" onclick="openProductModal(${p.id})">Edit</button>
+        <button class="edit-btn" onclick="printProductBarcode(${p.id})">Print Barcode</button>
         <button class="del-btn" onclick="deleteProduct(${p.id})">Del</button>
       </td>
-    </tr>`).join('');
+    </tr>    `).join('');
+    renderPagination('productsPagination', pageState, products.length, renderProductsTable);
 }
 
 function openProductModal(id) {
@@ -485,6 +915,7 @@ function openProductModal(id) {
   } else {
     document.getElementById('editProductId').value = '';
     ['pBarcode','pName','pMrp','pPrice'].forEach(f => document.getElementById(f).value = '');
+    document.getElementById('pBarcode').value = generateProductBarcode();
     document.getElementById('pGst').value = '5';
     document.getElementById('pStock').value = '100';
     document.getElementById('pLoose').checked = false;
@@ -502,7 +933,7 @@ function saveProduct() {
   }
   const id = document.getElementById('editProductId').value;
   const data = {
-    barcode: document.getElementById('pBarcode').value.trim() || String(Date.now()).slice(-6),
+    barcode: document.getElementById('pBarcode').value.trim() || generateProductBarcode(),
     name, category: document.getElementById('pCategory').value,
     mrp: parseFloat(document.getElementById('pMrp').value) || price,
     price, gst: parseInt(document.getElementById('pGst').value),
@@ -523,6 +954,80 @@ function saveProduct() {
   renderProductsTable();
 }
 
+function generateProductBarcode() {
+  let barcode;
+  do {
+    const sequence = String(Date.now()).slice(-10);
+    const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+    barcode = 'SS' + sequence + random;
+  } while (products.some(product => product.barcode === barcode));
+  return barcode;
+}
+
+function code39Svg(value) {
+  const patterns = {
+    '0':'000110100','1':'100100001','2':'001100001','3':'101100000',
+    '4':'000110001','5':'100110000','6':'001110000','7':'000100101',
+    '8':'100100100','9':'001100100','A':'100001001','B':'001001001',
+    'C':'101001000','D':'000011001','E':'100011000','F':'001011000',
+    'G':'000001101','H':'100001100','I':'001001100','J':'000011100',
+    'K':'100000011','L':'001000011','M':'101000010','N':'000010011',
+    'O':'100010010','P':'001010010','Q':'000000111','R':'100000110',
+    'S':'001000110','T':'000010110','U':'110000001','V':'011000001',
+    'W':'111000000','X':'010010001','Y':'110010000','Z':'011010000',
+    '-':'010000101','.':'110000100',' ':'011000100','$':'010101000',
+    '/':'010100010','+':'010001010','%':'000101010','*':'010010100'
+  };
+  const normalized = String(value).toUpperCase();
+  const encoded = '*' + normalized + '*';
+  let x = 8;
+  const rects = [];
+  for (const character of encoded) {
+    const pattern = patterns[character];
+    if (!pattern) continue;
+    for (let index = 0; index < pattern.length; index++) {
+      const isBar = index % 2 === 0;
+      const width = pattern[index] === '1' ? 3 : 1;
+      if (isBar) rects.push(`<rect x="${x}" y="8" width="${width}" height="70"/>`);
+      x += width;
+    }
+    x += 1;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${x + 8}" height="96" viewBox="0 0 ${x + 8} 96">${rects.join('')}<text x="${(x + 8) / 2}" y="92" text-anchor="middle" font-family="monospace" font-size="12">${escHtml(normalized)}</text></svg>`;
+}
+
+function printProductBarcode(id) {
+  const product = products.find(item => item.id === id);
+  if (!product) return;
+  document.getElementById('barcodeLabelContent').innerHTML =
+    `<div class="barcode-label">
+      <strong>${escHtml(product.name)}</strong>
+      ${code39Svg(product.barcode)}
+      <span>₹${Number(product.price).toFixed(2)}</span>
+    </div>`;
+  document.getElementById('barcodeLabelModal').style.display = 'flex';
+}
+
+function printBarcodeLabel() {
+  const content = document.getElementById('barcodeLabelContent').innerHTML;
+  const printWindow = window.open('', '_blank', 'width=500,height=400');
+  if (!printWindow) {
+    showToast('Allow popups to print the barcode label.', 'error');
+    return;
+  }
+  printWindow.document.write(
+    '<html><head><title>Product Barcode</title><style>@page{margin:8mm}body{font-family:sans-serif;text-align:center}.barcode-label{display:inline-block;border:1px dashed #333;padding:8px}.barcode-label strong,.barcode-label span{display:block;margin:4px}svg{display:block}</style></head><body>' +
+    content +
+    '</body></html>'
+  );
+  printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => {
+    printWindow.print();
+    printWindow.close();
+  }, 300);
+}
+
 function deleteProduct(id) {
   if (!confirm('Delete this product?')) return;
   products = products.filter(p => p.id !== id);
@@ -533,8 +1038,12 @@ function deleteProduct(id) {
 
 // ── History ───────────────────────────────────────────────────────
 function renderHistory() {
-  document.getElementById('historyTableBody').innerHTML = bills.length
-    ? bills.map(b => `
+  const pageState = paginationState.history;
+  pageState.page = Math.min(pageState.page, Math.max(1, Math.ceil(bills.length / pageState.size)));
+  const start = (pageState.page - 1) * pageState.size;
+  const pageBills = bills.slice(start, start + pageState.size);
+  document.getElementById('historyTableBody').innerHTML = pageBills.length
+    ? pageBills.map(b => `
       <tr>
         <td>${escHtml(b.billNo)}</td><td>${escHtml(b.date)}</td><td>${escHtml(b.customer)}</td>
         <td>${b.items.length} items</td><td><b>₹${b.total.toFixed(2)}</b></td>
@@ -542,6 +1051,7 @@ function renderHistory() {
         <td><button class="edit-btn" onclick="showBillModal('${escHtml(b.billNo)}')">View</button></td>
       </tr>`).join('')
     : '<tr><td colspan="7" style="text-align:center;padding:20px;color:#aaa">No bills yet</td></tr>';
+  renderPagination('historyPagination', pageState, bills.length, renderHistory);
 }
 
 function exportHistory() {
@@ -563,10 +1073,27 @@ function loadSetupForm() {
     const el = document.getElementById('s' + f);
     if (el) el.value = shop[f.charAt(0).toLowerCase() + f.slice(1)] || '';
   });
+  document.getElementById('sGoogleSheetEnabled').checked = googleSheet.enabled === true;
+  document.getElementById('sGoogleSheetUrl').value = googleSheet.webAppUrl || '';
+  document.getElementById('sGoogleSheetSecret').value = googleSheet.secret || '';
+  document.getElementById('googleSheetStatus').textContent =
+    googleSheet.enabled && googleSheet.webAppUrl && googleSheet.secret
+      ? 'Ready'
+      : 'Not configured';
+  document.getElementById('sRewardEnabled').checked = shop.rewardEnabled === true;
+  document.getElementById('sRewardRupeesPerPoint').value =
+    shop.rewardRupeesPerPoint || 100;
+  document.getElementById('sRewardPointsPerRupee').value =
+    shop.rewardPointsPerRupee || 100;
+  document.getElementById('sRewardRedemptionEnabled').checked =
+    shop.rewardRedemptionEnabled === true;
+  syncRewardSetupControls();
   updateBillPreview();
 }
 
 function saveSetup() {
+  const rewardThreshold = parseFloat(document.getElementById('sRewardRupeesPerPoint').value);
+  const pointsPerRupee = parseFloat(document.getElementById('sRewardPointsPerRupee').value);
   shop = {
     name: document.getElementById('sName').value.trim() || 'SuperMart',
     tagline: document.getElementById('sTagline').value.trim(),
@@ -582,10 +1109,32 @@ function saveSetup() {
     fssai: document.getElementById('sFssai').value.trim(),
     billPrefix: document.getElementById('sBillPrefix').value.trim() || 'SM',
     currency: document.getElementById('sCurrency').value || '₹',
-    footer: document.getElementById('sFooter').value.trim() || 'Thank you for shopping with us!'
+    footer: document.getElementById('sFooter').value.trim() || 'Thank you for shopping with us!',
+    rewardEnabled: document.getElementById('sRewardEnabled').checked,
+    rewardRupeesPerPoint: Number.isFinite(rewardThreshold) ? rewardThreshold : 100,
+    rewardPointsPerRupee: Number.isFinite(pointsPerRupee) ? pointsPerRupee : 100,
+    rewardRedemptionEnabled: document.getElementById('sRewardRedemptionEnabled').checked
   };
+  if (shop.rewardEnabled && (shop.rewardRupeesPerPoint <= 0 || shop.rewardPointsPerRupee <= 0)) {
+    showToast('Reward earning amount and points per rupee must be greater than zero!', 'error');
+    return;
+  }
+  if (shop.rewardRedemptionEnabled && shop.rewardPointsPerRupee <= 0) {
+    showToast('Points per rupee must be greater than zero to allow discounts!', 'error');
+    return;
+  }
+  googleSheet = {
+    enabled: document.getElementById('sGoogleSheetEnabled').checked,
+    webAppUrl: document.getElementById('sGoogleSheetUrl').value.trim(),
+    secret: document.getElementById('sGoogleSheetSecret').value.trim()
+  };
+  if (googleSheet.enabled && (!googleSheet.webAppUrl || !googleSheet.secret)) {
+    showToast('Enter the Google Apps Script URL and shared secret!', 'error');
+    return;
+  }
   syncToDB();
   persistDB();
+  syncRewardClaimControls();
   document.getElementById('headerShopName').textContent = '🛒 ' + shop.name;
   document.getElementById('pageTitle').textContent = shop.name + ' Billing';
   updateBillPreview();
@@ -594,6 +1143,7 @@ function saveSetup() {
 
 function resetSetup() {
   shop = getDefaultShop();
+  googleSheet = { enabled: false, webAppUrl: '', secret: '' };
   syncToDB();
   persistDB();
   loadSetupForm();
@@ -782,8 +1332,13 @@ function renderExpenseCats(filteredExp) {
 }
 
 function renderExpenseLog(filteredExp) {
-  document.getElementById('acctExpLogBody').innerHTML = filteredExp.length
-    ? [...filteredExp].sort((a, b) => new Date(b.date) - new Date(a.date)).map(e =>
+  const sortedExpenses = [...filteredExp].sort((a, b) => new Date(b.date) - new Date(a.date));
+  const pageState = paginationState.expenses;
+  pageState.page = Math.min(pageState.page, Math.max(1, Math.ceil(sortedExpenses.length / pageState.size)));
+  const start = (pageState.page - 1) * pageState.size;
+  const pageExpenses = sortedExpenses.slice(start, start + pageState.size);
+  document.getElementById('acctExpLogBody').innerHTML = pageExpenses.length
+    ? pageExpenses.map(e =>
         `<tr>
           <td>${new Date(e.date).toLocaleDateString('en-IN')}</td>
           <td>${escHtml(e.category)}</td>
@@ -793,6 +1348,7 @@ function renderExpenseLog(filteredExp) {
         </tr>`
       ).join('')
     : '<tr><td colspan="5" style="text-align:center;color:#aaa;padding:16px">No expenses for this period</td></tr>';
+  renderPagination('expensesPagination', pageState, sortedExpenses.length, renderExpenseLog);
 }
 
 // ── Expense CRUD ──────────────────────────────────────────────────

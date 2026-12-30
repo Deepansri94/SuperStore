@@ -20,6 +20,7 @@
     <div class="header-right">
       <button onclick="showTab('billing')" class="tab-btn active" id="tab-billing">Billing</button>
       <button onclick="showTab('products')" class="tab-btn" id="tab-products">Products</button>
+      <button onclick="showTab('customers')" class="tab-btn" id="tab-customers">Customers</button>
       <button onclick="showTab('history')" class="tab-btn" id="tab-history">History</button>
       <button onclick="showTab('accounts')" class="tab-btn" id="tab-accounts">📊 Accounts</button>
       <button onclick="showTab('setup')" class="tab-btn" id="tab-setup">⚙️ Setup</button>
@@ -44,7 +45,17 @@
       <div class="cart-panel">
         <div class="customer-info">
           <input type="text" id="customerName" placeholder="Customer Name (optional)">
-          <input type="tel" id="customerPhone" placeholder="Phone (optional)">
+          <input type="tel" id="customerPhone" placeholder="10-digit phone (optional)" maxlength="10" inputmode="numeric" oninput="lookupCustomerByPhone()">
+          <span id="customerLookupStatus" class="customer-lookup-status"></span>
+          <div id="rewardClaimControls" hidden>
+            <div class="summary-row">
+              <label for="rewardPointsToClaim">Reward points to claim</label>
+              <input type="number" id="rewardPointsToClaim" value="0" min="0" step="1" oninput="updateBill()">
+            </div>
+            <div class="summary-row">
+              <span>Reward discount</span><span id="rewardDiscount">₹0.00</span>
+            </div>
+          </div>
         </div>
         <div class="cart-header">
           <h3>🧾 Cart</h3>
@@ -82,6 +93,25 @@
     </div>
   </div>
 
+  <!-- Customers Tab -->
+  <div id="page-customers" class="page">
+    <div class="products-page">
+      <div class="products-toolbar">
+        <h2>Customer Registration</h2>
+        <button onclick="openCustomerModal()" class="btn-primary">+ Register Customer</button>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th><th>Phone</th><th>Reward Points</th><th>Bills</th><th>Total Spend</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="customersTableBody"></tbody>
+      </table>
+      <div id="customersPagination" class="pagination"></div>
+    </div>
+  </div>
+
   <!-- Products Tab -->
   <div id="page-products" class="page">
     <div class="products-page">
@@ -95,6 +125,7 @@
         </thead>
         <tbody id="productsTableBody"></tbody>
       </table>
+      <div id="productsPagination" class="pagination"></div>
     </div>
   </div>
 
@@ -157,6 +188,49 @@
         <div class="setup-card setup-card-full">
           <h4>Bill Footer Message</h4>
           <div class="form-group"><textarea id="sFooter" rows="2" placeholder="Thank you for shopping with us! Visit again 😊"></textarea></div>
+        </div>
+        <div class="setup-card setup-card-full">
+          <h4>Reward Points</h4>
+          <div class="form-group">
+            <label><input type="checkbox" id="sRewardEnabled" onchange="syncRewardSetupControls()"> Enable reward points for registered customers</label>
+          </div>
+          <div class="form-group">
+            <label>Purchase amount for 1 reward point (₹) *</label>
+            <input type="number" id="sRewardRupeesPerPoint" min="1" step="1" value="100" onchange="syncRewardSetupControls()">
+          </div>
+          <div class="form-group">
+            <label>Reward points for ₹1 discount *</label>
+            <input type="number" id="sRewardPointsPerRupee" min="1" step="1" value="100" onchange="syncRewardSetupControls()">
+          </div>
+          <div class="form-group">
+            <label><input type="checkbox" id="sRewardRedemptionEnabled" onchange="syncRewardSetupControls()"> Allow customers to redeem points for bill discounts</label>
+          </div>
+          <p style="color:#666;font-size:0.82rem">Points are earned from the final payable total and can be redeemed against a bill.</p>
+        </div>
+        <!-- Google Sheet Sync -->
+        <div class="setup-card setup-card-full">
+          <h4>Google Sheet Sync</h4>
+          <div class="form-group">
+            <label>Google Apps Script</label>
+            <a href="./google-apps-script.gs" download="google-apps-script.gs" class="btn-secondary google-script-download">Download Google Apps Script</a>
+            <p style="color:#666;font-size:0.82rem;margin:6px 0 0">Download this script, deploy it as a Google Apps Script web app, and use the deployed URL above.</p>
+          </div>
+          <div class="form-group">
+            <label>
+              <input type="checkbox" id="sGoogleSheetEnabled">
+              Enable automatic Google Sheet sync
+            </label>
+          </div>
+          <div class="form-group">
+            <label>Apps Script Web App URL</label>
+            <input type="url" id="sGoogleSheetUrl" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="form-group">
+            <label>Shared Secret</label>
+            <input type="password" id="sGoogleSheetSecret" autocomplete="off" placeholder="Same secret configured in Apps Script">
+          </div>
+          <p>Sync status: <strong id="googleSheetStatus">Not configured</strong></p>
+          <button type="button" onclick="syncGoogleSheetNow()" class="btn-secondary">Sync to Google Sheet Now</button>
         </div>
         <!-- Bill Preview -->
         <div class="setup-card setup-card-full">
@@ -253,6 +327,7 @@
           <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
           <tbody id="acctExpLogBody"></tbody>
         </table>
+        <div id="expensesPagination" class="pagination"></div>
       </div>
 
     </div>
@@ -271,6 +346,41 @@
         </thead>
         <tbody id="historyTableBody"></tbody>
       </table>
+      <div id="historyPagination" class="pagination"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Customer Modal -->
+<div id="customerModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:420px">
+    <h3 id="customerModalTitle">Register Customer</h3>
+    <input type="hidden" id="editCustomerId">
+    <div class="form-grid">
+      <div class="form-group" style="grid-column:1/-1">
+        <label>Customer Name *</label>
+        <input type="text" id="cName" required>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label>Phone Number *</label>
+        <input type="tel" id="cPhone" maxlength="10" inputmode="numeric" required>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button onclick="saveCustomer()" class="btn-primary">Save Customer</button>
+      <button onclick="closeModal('customerModal')" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Barcode Label Modal -->
+<div id="barcodeLabelModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:420px">
+    <h3>Print Product Barcode</h3>
+    <div id="barcodeLabelContent" style="text-align:center;padding:12px"></div>
+    <div class="modal-actions">
+      <button onclick="printBarcodeLabel()" class="btn-primary">Print Label</button>
+      <button onclick="closeModal('barcodeLabelModal')" class="btn-secondary">Close</button>
     </div>
   </div>
 </div>
