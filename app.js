@@ -326,15 +326,16 @@ function awardRewardPoints(customerName, phone, billTotal, pointsRedeemed) {
   const normalizedPhone = normalizePhone(phone);
   const customer = findRegisteredCustomerByPhone(normalizedPhone);
   const registered = Boolean(customerName && normalizedPhone && customer);
-  const threshold = Number(shop.rewardRupeesPerPoint);
-  const enabled = shop.rewardEnabled === true && threshold > 0;
-  if (!registered || !enabled) return { earned: 0, balance: 0 };
+  if (!registered) return { earned: 0, balance: 0 };
 
-  const earned = Math.floor(billTotal / threshold);
   customer.name = customerName;
   customer.billCount = (customer.billCount || 0) + 1;
   customer.totalSpend = (customer.totalSpend || 0) + billTotal;
   customer.rewardPoints = Math.max(0, (customer.rewardPoints || 0) - pointsRedeemed);
+
+  const threshold = Number(shop.rewardRupeesPerPoint);
+  const earningEnabled = shop.rewardEnabled === true && threshold > 0;
+  const earned = earningEnabled ? Math.floor(billTotal / threshold) : 0;
   customer.rewardPoints = (customer.rewardPoints || 0) + earned;
   return { earned, balance: customer.rewardPoints };
 }
@@ -810,6 +811,7 @@ function saveBill(andPrint) {
   clearCustomerLookupStatus();
   renderCart();
   renderProductGrid();
+  renderCustomersTable();
 
   if (andPrint) {
     showBillModal(bill);
