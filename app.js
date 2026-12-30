@@ -28,7 +28,7 @@ function queueGoogleSheetSync() {
 
 function syncGoogleSheetNow() {
   if (!googleSheet.webAppUrl || !googleSheet.secret) {
-    showToast('Enter the Google Apps Script URL and shared secret first!', 'error');
+    showToast('Save the Google Apps Script URL and shared secret using Save Settings first!', 'error');
     return;
   }
   syncGoogleSheetData();
