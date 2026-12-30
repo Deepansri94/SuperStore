@@ -1130,8 +1130,28 @@ function saveSetup() {
     webAppUrl: document.getElementById('sGoogleSheetUrl').value.trim(),
     secret: document.getElementById('sGoogleSheetSecret').value.trim()
   };
-  if (googleSheet.enabled && (!googleSheet.webAppUrl || !googleSheet.secret)) {
-    showToast('Enter the Google Apps Script URL and shared secret!', 'error');
+  if (googleSheet.enabled && !googleSheet.webAppUrl) {
+    showToast('Enter the Google Apps Script Web App URL!', 'error');
+    document.getElementById('sGoogleSheetUrl').focus();
+    return;
+  }
+  if (googleSheet.enabled) {
+    try {
+      const webAppUrl = new URL(googleSheet.webAppUrl);
+      if (webAppUrl.protocol !== 'https:' ||
+          webAppUrl.hostname !== 'script.google.com' ||
+          !webAppUrl.pathname.includes('/macros/s/')) {
+        throw new Error('Invalid Apps Script URL');
+      }
+    } catch {
+      showToast('Enter a valid Google Apps Script Web App URL!', 'error');
+      document.getElementById('sGoogleSheetUrl').focus();
+      return;
+    }
+  }
+  if (googleSheet.enabled && !googleSheet.secret) {
+    showToast('Enter the shared secret configured in Google Apps Script!', 'error');
+    document.getElementById('sGoogleSheetSecret').focus();
     return;
   }
   syncToDB();
